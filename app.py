@@ -29,6 +29,7 @@ from data_sources.scipio_scraper import ScipioScraper
 from data_sources.preekroster_scraper import PreekrosterScraper
 from data_sources.email_reader import OutlookCollecteReader, get_token_cache_json
 from bulletin_generator import BulletinGenerator
+from readonly_api import extract_api_token, is_valid_api_token, sanitize_row
 from voorlees_generator import VoorleesGenerator, parse_meded_blocks, align_id_blocks
 
 app = Flask(__name__)
@@ -39,6 +40,11 @@ app.secret_key = os.environ.get('FLASK_SECRET_KEY', 'gkin-amstelveen-secret-2026
 SITE_PASSWORD = os.environ.get('SITE_PASSWORD', '')
 LANDING_PASSWORD = os.environ.get('LANDING_PASSWORD', '')
 IFRAME_TOKEN = os.environ.get('IFRAME_TOKEN', '')  # Token for iframe/SharePoint access
+
+# Read-only API token for Muse reminders (checklist ticks + inserted
+# mededelingen). Set MUSE_READONLY_API_TOKEN in the deployment
+# environment; when unset, the read-only API is disabled.
+MUSE_READONLY_API_TOKEN = os.environ.get('MUSE_READONLY_API_TOKEN', '')
 
 # Microsoft Entra ID SSO (OIDC auth code flow)
 MICROSOFT_CLIENT_ID = os.environ.get('MICROSOFT_CLIENT_ID', '')
@@ -84,9 +90,39 @@ def _get_checklist_db():
     db.commit()
     return db
 
+def _has_portal_session():
+    """True when the request carries a normal portal login session."""
+    return bool(
+        session.get('authenticated')
+        or session.get('landing_authenticated')
+        or session.get('entra_user')
+        or _is_token_valid(request)
+    )
+
+
+def _has_readonly_api_token():
+    """True when the request presents the read-only Muse API token."""
+    presented = extract_api_token(
+        request.headers.get('Authorization', ''),
+        request.headers.get('X-API-Token', ''),
+    )
+    return is_valid_api_token(presented, MUSE_READONLY_API_TOKEN)
+
+
+def _checklist_read_allowed():
+    return _has_portal_session() or _has_readonly_api_token()
+
+
+def _checklist_write_allowed():
+    # The read-only token must never be able to change ticks.
+    return _has_portal_session()
+
+
 @app.route('/api/checklist/<week_date>', methods=['GET'])
 def checklist_get(week_date):
     """Return all saved item states for a given week (YYYY-MM-DD)."""
+    if not _checklist_read_allowed():
+        return jsonify({'error': 'unauthorized'}), 401
     try:
         db = _get_checklist_db()
         rows = db.execute('SELECT item_id, checked FROM checklist_state WHERE week_date = ?', (week_date,)).fetchall()
@@ -98,6 +134,8 @@ def checklist_get(week_date):
 @app.route('/api/checklist/<week_date>', methods=['POST'])
 def checklist_save(week_date):
     """Save item states for a given week. Body: { item_id: bool, ... }"""
+    if not _checklist_write_allowed():
+        return jsonify({'error': 'unauthorized'}), 401
     try:
         data = request.get_json(force=True)
         if not isinstance(data, dict):
@@ -117,6 +155,8 @@ def checklist_save(week_date):
 @app.route('/api/checklist', methods=['GET'])
 def checklist_get_all():
     """Return all saved checklist states grouped by week_date."""
+    if not _checklist_read_allowed():
+        return jsonify({'error': 'unauthorized'}), 401
     try:
         db = _get_checklist_db()
         rows = db.execute('SELECT week_date, item_id, checked FROM checklist_state ORDER BY week_date').fetchall()
@@ -129,6 +169,60 @@ def checklist_get_all():
         return jsonify(result)
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/readonly/service/<service_date>', methods=['GET'])
+def readonly_service(service_date):
+    """Read-only view for Muse reminders.
+
+    Returns the checklist ticks and the mededelingen editor rows for one
+    service date (YYYY-MM-DD), so reminders can skip anything Vega has
+    already ticked or inserted. Requires the MUSE_READONLY_API_TOKEN
+    bearer token (or a normal portal session). Never writes anything.
+    """
+    if not MUSE_READONLY_API_TOKEN and not _has_portal_session():
+        return jsonify({'error': 'readonly API disabled'}), 503
+    if not _checklist_read_allowed():
+        return jsonify({'error': 'unauthorized'}), 401
+    try:
+        service_day = datetime.strptime(service_date, '%Y-%m-%d').date()
+    except ValueError:
+        return jsonify({'error': 'service_date must be YYYY-MM-DD'}), 400
+
+    checklist = {}
+    try:
+        db = _get_checklist_db()
+        rows = db.execute(
+            'SELECT item_id, checked FROM checklist_state WHERE week_date = ?',
+            (service_date,),
+        ).fetchall()
+        db.close()
+        checklist = {row[0]: bool(row[1]) for row in rows}
+    except Exception as e:
+        return jsonify({'error': f'checklist unavailable: {e}'}), 500
+
+    mededelingen = []
+    mededelingen_error = None
+    try:
+        reader = DropboxExcelReader()
+        editor_rows = reader.get_mededelingen_rows(
+            service_day.year,
+            reference=datetime(service_day.year, service_day.month, service_day.day),
+        )
+        mededelingen = [sanitize_row(row, service_day) for row in editor_rows]
+    except Exception as e:
+        mededelingen_error = str(e)
+
+    return jsonify({
+        'service_date': service_date,
+        'checklist': checklist,
+        'mededelingen': mededelingen,
+        'mededelingen_applicable_count': sum(
+            1 for row in mededelingen if row['applies_to_service']
+        ),
+        'mededelingen_error': mededelingen_error,
+    })
+
 
 def _is_token_valid(request):
     """Check if the iframe token is valid in the URL."""
