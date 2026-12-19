@@ -155,7 +155,14 @@
                 <span data-i18n="pb.sec_email">E-mail inhoud</span>
             </h2>
             <div class="mb-3">
-                <label class="block text-sm font-medium text-gray-700 mb-1" data-i18n="pb.subject_label">Onderwerp</label>
+                <div class="flex items-center justify-between mb-1">
+                    <label class="block text-sm font-medium text-gray-700" data-i18n="pb.subject_label">Onderwerp</label>
+                    <div class="inline-flex rounded-lg border border-gray-300 overflow-hidden text-xs" id="emailLangSeg">
+                        <button type="button" data-eml="auto" class="px-2.5 py-1 bg-gkin-green text-white">Auto</button>
+                        <button type="button" data-eml="nl" class="px-2.5 py-1 text-gray-600 hover:bg-gray-50">NL</button>
+                        <button type="button" data-eml="id" class="px-2.5 py-1 text-gray-600 hover:bg-gray-50">ID</button>
+                    </div>
+                </div>
                 <input type="text" id="emailSubject" placeholder="Preekbevestiging — zondag DD maand JJJJ"
                        class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-gkin-green">
             </div>
@@ -261,6 +268,40 @@
             'ds. s.m. winckler-huliselan',
         ];
 
+        let emailCtx = null, emailLangMode = 'auto';
+
+        function applyEmailLang() {
+            if (!emailCtx) return;
+            const {entry, isoDate, kndThema, language, songs} = emailCtx;
+            const isInternal = INTERNAL_PREDIKANTS.includes(entry.predikant.toLowerCase().trim());
+            const useId = emailLangMode === 'id' ||
+                          (emailLangMode === 'auto' && !isInternal && language === 'I+N');
+            const d = new Date(isoDate + 'T00:00:00');
+            if (useId) {
+                const ID_MONTHS_S = ['Januari','Februari','Maret','April','Mei','Juni',
+                                     'Juli','Agustus','September','Oktober','November','Desember'];
+                document.getElementById('emailSubject').value =
+                    `GKIN Amstelveen: Formulir konfirmasi — Ibadah Minggu, ${d.getDate()} ${ID_MONTHS_S[d.getMonth()]} ${d.getFullYear()} (${entry.predikant})`;
+            } else {
+                document.getElementById('emailSubject').value =
+                    `Preekbevestiging — ${formatDate(isoDate)}`;
+            }
+            document.getElementById('emailBody').value =
+                buildEmailBody(entry, isoDate, kndThema, useId ? 'I+N' : 'NL', songs);
+        }
+
+        document.querySelectorAll('#emailLangSeg button').forEach(btn => {
+            btn.addEventListener('click', () => {
+                emailLangMode = btn.dataset.eml;
+                document.querySelectorAll('#emailLangSeg button').forEach(b => {
+                    b.className = b === btn
+                        ? 'px-2.5 py-1 bg-gkin-green text-white'
+                        : 'px-2.5 py-1 text-gray-600 hover:bg-gray-50';
+                });
+                applyEmailLang();
+            });
+        });
+
         function getLiedLines() {
             const labels = ['1e lied (Intochtslied)','2e lied','3e lied','4e lied','5e lied','6e lied (Dankoffer)','7e lied (Slotlied)'];
             return [1,2,3,4,5,6,7].map((i,idx) => {
@@ -341,58 +382,53 @@ Namens de kerkenraad regio Amstelveen,`;
                 const greeting = `${title} ${greetName}`.trim();
 
                 if (language === 'I+N') {
-                    // ── English template for I+N ──
-                    const ENGLISH_MONTHS = ['January','February','March','April','May','June',
-                                            'July','August','September','October','November','December'];
+                    // ── Indonesian template for I+N ──
+                    const ID_MONTHS = ['Januari','Februari','Maret','April','Mei','Juni',
+                                       'Juli','Agustus','September','Oktober','November','Desember'];
+                    const ID_DAYS   = ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
                     const dObj = new Date(isoDate + 'T00:00:00');
-                    const dateEn = `${dObj.getDate()} ${ENGLISH_MONTHS[dObj.getMonth()]} ${dObj.getFullYear()}`;
-                    // Ordinal suffix
-                    const ord = n => { const s=['th','st','nd','rd'], v=n%100; return n+(s[(v-20)%10]||s[v]||s[0]); };
-                    const dateEnOrd = `${ord(dObj.getDate())} ${ENGLISH_MONTHS[dObj.getMonth()]}, ${dObj.getFullYear()}`;
-                    // English gegevens
-                    const gegevensEn = [
-                        ['Ouderling van Dienst', entry.ovd],
-                        ['Eerste ontvangst',     entry['1eo']],
-                        ['Muzikanten',           entry.muziek],
-                        ['Voorzangers',          entry.voorzangers],
-                        ['Beamer',               entry.beamer],
-                        ['Geluid',               entry.multimedia],
-                        ['KND',                  entry.knd],
-                        ['Tieners',              entry.tieners || '-'],
+                    const dateId = `${dObj.getDate()} ${ID_MONTHS[dObj.getMonth()]} ${dObj.getFullYear()}`;
+                    const fmtId = dt => `${ID_DAYS[dt.getDay()]}, ${dt.getDate()} ${ID_MONTHS[dt.getMonth()]}`;
+                    const gegevensId = [
+                        ['Penatua Bertugas', entry.ovd],
+                        ['Penerima Tamu',    entry['1eo']],
+                        ['Pemusik',          entry.muziek],
+                        ['Pemimpin Pujian',  entry.voorzangers],
+                        ['Beamer',           entry.beamer],
+                        ['Operator Suara',   entry.multimedia],
+                        ['KND',              entry.knd],
+                        ['Remaja',           entry.tieners || '-'],
                     ].map(([k, v]) => `${k}: ${v || '-'}`).join('\n');
-                    // English deadlines
-                    const tueEn = new Date(dObj); tueEn.setDate(dObj.getDate() - 5);
-                    const thuEn = new Date(dObj); thuEn.setDate(dObj.getDate() - 3);
-                    const ENGLISH_DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-                    const fmtEn = dt => `${ENGLISH_DAYS[dt.getDay()]} ${ENGLISH_MONTHS[dt.getMonth()]} ${ord(dt.getDate())}`;
-                    return `Dear ${greeting},
+                    const tueId = new Date(dObj); tueId.setDate(dObj.getDate() - 5);
+                    const thuId = new Date(dObj); thuId.setDate(dObj.getDate() - 3);
+                    return `Kepada Yth. ${greeting},
 
-Hereby we send you the confirmation of the church service${opmClean ? ' (' + opmClean + ')' : ''} that will be held in Amstelveen, Sunday ${dateEnOrd}.
+Dengan ini kami kirimkan konfirmasi ibadah${opmClean ? ' (' + opmClean + ')' : ''} yang akan dilaksanakan di Amstelveen, hari Minggu, ${dateId}.
 
-Location of the church service:
+Lokasi ibadah:
 Bouwerij 52,
 1185 XX Amstelveen
-Time: ${tijd} pm
+Waktu: pukul ${tijd}
 
-People with a task during the service:
-${gegevensEn}
+Petugas ibadah:
+${gegevensId}
 
 
-Bible verses and songs:
-The bible verses and the songs can be sent with "reply all", before ${fmtEn(tueEn)}. (Please send back the completed form of the Preekbevestiging, that you find attached in this email)
+Ayat Alkitab dan lagu:
+Ayat Alkitab dan lagu dapat dikirim dengan "reply all", selambatnya ${fmtId(tueId)}. (Mohon kirimkan kembali formulir Preekbevestiging yang telah diisi, terlampir di email ini)
 
-Note that some of the songs will be selected by Team Liederen.
+Perlu diketahui sebagian lagu akan dipilih oleh Tim Liederen.
 
-Translation of the sermon:
-- If your sermon needs to be translated from Indonesian to Dutch, please send us the text, before ${fmtEn(tueEn)}.
-- If you already have a Dutch translation and want it to be beamed simultaneously, please send us the text in Indonesian and in Dutch, before ${fmtEn(thuEn)}.
+Terjemahan khotbah:
+- Jika khotbah perlu diterjemahkan dari bahasa Indonesia ke bahasa Belanda, mohon kirimkan teksnya selambatnya ${fmtId(tueId)}.
+- Jika sudah memiliki terjemahan bahasa Belanda dan ingin ditampilkan secara bersamaan, mohon kirimkan teks dalam bahasa Indonesia dan bahasa Belanda selambatnya ${fmtId(thuId)}.
 
-Please let us know, when there are any questions.
+Silakan hubungi kami bila ada pertanyaan.
 
-May God bless you with your preparations.
+Tuhan memberkati persiapan Anda.
 
-Kind regards,
-On behalf of the church council of GKIN Amstelveen,`;
+Hormat kami,
+Atas nama Majelis GKIN Amstelveen,`;
 
                 } else {
                     // ── Dutch template for N+I / unknown ──
@@ -558,23 +594,10 @@ Namens de kerkenraad GKIN regio Amstelveen,`;
                 }
             } catch(e) { /* leave blank if fetch fails */ }
 
-            // Set subject — English subject for I+N guest
-            const d = new Date(isoDate + 'T00:00:00');
-            const ENGLISH_MONTHS_S = ['January','February','March','April','May','June',
-                                      'July','August','September','October','November','December'];
-            if (!isInternal && language === 'I+N') {
-                document.getElementById('emailSubject').value =
-                    `GKIN Amstelveen: Confirmation forms, Church service Sunday - ${ENGLISH_MONTHS_S[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()} (${entry.predikant})`;
-            } else {
-                document.getElementById('emailSubject').value =
-                    `Preekbevestiging — ${formatDate(isoDate)}`;
-            }
-
-            // Collect songs
+            // Collect songs then render subject + body (respecting email-language override)
             const songs = [1,2,3,4,5,6,7].map(i => document.getElementById('lied'+i).value.trim());
-
-            // Build body
-            document.getElementById('emailBody').value = buildEmailBody(entry, isoDate, kndThema, language, songs);
+            emailCtx = {entry, isoDate, kndThema, language, songs};
+            applyEmailLang();
 
             // Show liederen section always when a date is selected
             document.getElementById('liedSection').classList.remove('hidden');

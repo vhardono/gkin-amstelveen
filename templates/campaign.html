@@ -246,6 +246,31 @@
             return window.fetch(campUrl(url), options);
         }
 
+        // Convert pasted SharePoint browser links into anonymous share links
+        async function fixSharepointUrl(input) {
+            const v = input.value.trim();
+            if (!/sharepoint\.com/i.test(v)) return;
+            try {
+                const r = await campFetch('/sharepoint-public-link', {
+                    method: 'POST', headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({url: v})
+                });
+                const d = await r.json();
+                if (d.url && d.url !== v) {
+                    input.value = d.url;
+                    input.classList.add('border-green-500', 'ring-2', 'ring-green-200');
+                    input.title = 'Omgezet naar externe deellink';
+                    setTimeout(() => input.classList.remove('border-green-500', 'ring-2', 'ring-green-200'), 2500);
+                } else if (d.error) {
+                    input.title = 'Kon niet omzetten: ' + d.error;
+                }
+            } catch (e) { /* leave original */ }
+        }
+        ['liturgieUrl', 'collecteUrl', 'youtubeLink', 'qrUrl', 'secondQrUrl'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.addEventListener('change', () => fixSharepointUrl(el));
+        });
+
         if (embedded) {
             const backLink = document.querySelector('[data-back-to-select]');
             if (backLink) {

@@ -489,6 +489,12 @@ def mededelingen_editor():
     except Exception as e:
         print(f'[MededelingenEditor] Could not load rows: {e}')
 
+    def _short(d):
+        return f"{d[8:10]}-{d[5:7]}-{d[2:4]}" if d and len(d) >= 10 else (d or '')
+    for r in rows:
+        r['first_short'] = _short(r.get('first_date', ''))
+        r['last_short'] = _short(r.get('last_date', ''))
+
     return render_template('mededelingen_editor.html',
                            year=year,
                            today=datetime.now().strftime('%Y-%m-%d'),
@@ -1767,6 +1773,8 @@ _LITURGIE_BASE    = os.path.dirname(__file__)
 _LITURGIE_CACHE   = os.path.join(_LITURGIE_BASE, 'bible_cache')
 _LITURGIE_LOGO    = os.path.join(_LITURGIE_BASE, 'logo.png')
 _LITURGIE_PHONE   = os.path.join(_LITURGIE_BASE, 'telephone.gif')
+_LITURGIE_INTRO   = os.path.join(_LITURGIE_BASE, 'intro_slide.png')
+_LITURGIE_INTRO_GIF = os.path.join(_LITURGIE_BASE, 'AVG_animated.gif')
 _LITURGIE_LOCK    = threading.Lock()
 _LITURGIE_FILE_LOCKS: dict = {}
 
@@ -1776,6 +1784,7 @@ DROPBOX_REFRESH_L      = os.getenv('DROPBOX_REFRESH_TOKEN', '')
 BIBLE_DROPBOX_PATH     = '/working folder/bible'
 LOGO_DROPBOX_PATH_L    = '/working folder/logo.png'
 PHONE_DROPBOX_PATH_L   = '/working folder/telephone.gif'
+INTRO_DROPBOX_PATH_L   = '/working folder/AVG_animated.gif'
 
 
 def _get_dbx_liturgie():
@@ -2151,7 +2160,8 @@ def _run_liturgi(excel_bytes: bytes, preek_bytes, work_dir: str,
         warnings.append(f'Kon dienstinformatie niet opslaan: {e}')
         print(f'[Liturgi] Could not save dienst info: {e}')
 
-    for name, src in [('bible', _LITURGIE_CACHE), ('logo.png', _LITURGIE_LOGO), ('telephone.gif', _LITURGIE_PHONE)]:
+    _ensure_liturgie_file(INTRO_DROPBOX_PATH_L, _LITURGIE_INTRO_GIF)
+    for name, src in [('bible', _LITURGIE_CACHE), ('logo.png', _LITURGIE_LOGO), ('telephone.gif', _LITURGIE_PHONE), ('intro_slide.png', _LITURGIE_INTRO), ('AVG_animated.gif', _LITURGIE_INTRO_GIF)]:
         link = os.path.join(work_dir, name)
         if not os.path.exists(link) and os.path.exists(src):
             os.symlink(src, link)
@@ -3787,6 +3797,50 @@ def fetch_ole_data():
         print(f"[OLE Fetch] Error: {e}")
         import traceback
         traceback.print_exc()
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/sharepoint-public-link', methods=['POST'])
+@_password_required
+def sharepoint_public_link():
+    """Convert a SharePoint file-browser URL into an anonymous 'Anyone' share link."""
+    import requests as _req
+    from urllib.parse import urlparse, parse_qs, unquote, quote as _quote
+    from data_sources import graph_client as g
+
+    data = request.get_json(force=True) or {}
+    raw_url = (data.get('url') or '').strip()
+    if 'sharepoint.com' not in raw_url:
+        return jsonify({'url': raw_url})
+
+    try:
+        qs = parse_qs(urlparse(raw_url).query)
+        item_path = unquote((qs.get('id') or qs.get('RootFolder') or [''])[0])
+        if not item_path.startswith('/sites/'):
+            return jsonify({'url': raw_url})
+        parts = item_path.split('/')
+        site_path = '/'.join(parts[:3])            # /sites/<name>
+        library   = parts[3] if len(parts) > 3 else ''
+        doc_path  = '/' + '/'.join(parts[4:])      # path inside the library
+        host = urlparse(raw_url).netloc
+
+        h = g._headers()
+        site = _req.get(f'{g.GRAPH_ROOT}/sites/{host}:{site_path}', headers=h, timeout=30)
+        site.raise_for_status()
+        site_id = site.json()['id']
+
+        drives = _req.get(f'{g.GRAPH_ROOT}/sites/{site_id}/drives', headers=h, timeout=30).json().get('value', [])
+        lib_alias = 'Documents' if library.lower() in ('shared documents', 'gedeelde documenten') else library
+        drive_id = next((d['id'] for d in drives if d.get('name') == lib_alias), drives[0]['id'] if drives else '')
+        if not drive_id:
+            return jsonify({'error': 'document library niet gevonden'}), 404
+
+        cl = _req.post(f"{g.GRAPH_ROOT}/drives/{drive_id}/root:{_quote(doc_path)}:/createLink",
+                       json={'type': 'view', 'scope': 'anonymous'}, headers=h, timeout=30)
+        if cl.status_code >= 400:
+            return jsonify({'error': cl.json().get('error', {}).get('message', cl.status_code)}), 400
+        return jsonify({'url': cl.json().get('link', {}).get('webUrl', raw_url)})
+    except Exception as e:
         return jsonify({'error': str(e)}), 500
 
 

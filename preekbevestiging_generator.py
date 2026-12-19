@@ -19,6 +19,23 @@ _DIR = os.path.dirname(os.path.abspath(__file__))
 TEMPLATE_PATH = os.path.join(_DIR, 'doc_templates', 'preekbevestiging_template.docx')
 
 
+def _patch_jaarthema_year(doc):
+    """Rewrite the year inside any Jaarthema paragraph to the current year."""
+    year = str(datetime.now().year)
+
+    def _fix(paragraphs):
+        for p in paragraphs:
+            if 'jaarthema' in p.text.lower():
+                for run in p.runs:
+                    run.text = re.sub(r'20\d\d', year, run.text)
+
+    _fix(doc.paragraphs)
+    for table in doc.tables:
+        for row in table.rows:
+            for cell in row.cells:
+                _fix(cell.paragraphs)
+
+
 def _fmt_date_long(iso_str: str) -> str:
     d = datetime.strptime(iso_str, '%Y-%m-%d')
     return f"Zondag {d.day} {DUTCH_MONTHS[d.month-1]} {d.year}"
@@ -91,6 +108,7 @@ def _set_cell_text(cell, new_text: str):
 
 def generate(entry: dict, iso_date: str, output_path: str, songs: list = None):
     doc = Document(TEMPLATE_PATH)
+    _patch_jaarthema_year(doc)
 
     predikant  = entry.get('predikant', '')
     ovd        = entry.get('ovd', '')

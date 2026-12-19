@@ -160,11 +160,17 @@ class GraphDrive:
         return None, _Resp(r.content)
 
     def files_upload(self, data, path, mode=None, **kwargs):
+        import time
         url = _item_url(path, ':/content')
         if isinstance(data, (str, bytes)) and len(data) <= 3_500_000:
-            r = requests.put(url, data=data, headers=_headers(), timeout=120)
-            r.raise_for_status()
-            return None
+            # Retry through transient SharePoint/Excel co-authoring locks (423)
+            headers = dict(_headers()); headers['Content-Type'] = 'application/octet-stream'
+            for attempt in range(5):
+                r = requests.put(url, data=data, headers=headers, timeout=120)
+                if r.status_code != 423 or attempt == 4:
+                    r.raise_for_status()
+                    return None
+                time.sleep(1.5 * (attempt + 1))
         # Resumable upload for larger files
         r = requests.post(_item_url(path, ':/createUploadSession'),
                           json={}, headers=_headers(), timeout=30)
@@ -175,11 +181,15 @@ class GraphDrive:
         sent = 0
         while sent < size:
             end = min(sent + chunk, size)
-            part = requests.put(upload_url, data=data[sent:end],
-                                headers={'Content-Length': str(end - sent),
-                                         'Content-Range': f'bytes {sent}-{end-1}/{size}'},
-                                timeout=180)
-            part.raise_for_status()
+            for attempt in range(6):
+                part = requests.put(upload_url, data=data[sent:end],
+                                    headers={'Content-Length': str(end - sent),
+                                             'Content-Range': f'bytes {sent}-{end-1}/{size}'},
+                                    timeout=180)
+                if part.status_code != 423 or attempt == 5:
+                    part.raise_for_status()
+                    break
+                time.sleep(2.0 * (attempt + 1))
             sent = end
         return None
 

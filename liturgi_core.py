@@ -1536,8 +1536,17 @@ r.font.name = "Calibri"; r.font.size = Pt(10); r.bold=True
 # -------------------------------
 # Save
 # -------------------------------
+def _set_open_zoom(document, percent=110):
+    st = document.settings.element
+    for z in st.findall(qn('w:zoom')):
+        st.remove(z)
+    z = OxmlElement('w:zoom')
+    z.set(qn('w:percent'), str(percent))
+    st.insert(0, z)
+
 out_name = f"LiturgieA {short_date}_{REGIO}.docx"
 out_path = os.path.join(dir_path + '/file mingguan/', out_name)
+_set_open_zoom(doc)
 doc.save(out_path)
 print(f"Word document generated: {out_path}")
 
@@ -2052,6 +2061,7 @@ add_song_sheet_entry(7, song_to_imgs=song_to_imgs, max_image_width_in=6.0)
 # -------------------------------
 out_name = f"LiturgieB {short_date}_{REGIO}.docx"
 out_path = os.path.join(dir_path + '/file mingguan/', out_name)
+_set_open_zoom(doc2)
 doc2.save(out_path)
 print(f"Word document generated: {out_path}")
 
@@ -3397,27 +3407,31 @@ prs.slide_height = SLIDE_HEIGHT
 slide1 = prs.slides.add_slide(prs.slide_layouts[6])  # blank
 set_background(slide1)
 
-# Dutch notice (top)
-add_textbox(
-    slide1,
-    BOX_LEFT, BOX_TOP, BOX_WIDTH, Cm(8),
-    "Gaarne uw mobiele telefoon gedurende de eredienst uitzetten of op “stil” zetten. Dank u.",
-    "Calibri", 36, italics=False
-)
-
-
-# Center logo (optional placeholder, if you have a logo.png)
-phone_path = os.path.join(dir_path,"telephone.gif")
-if os.path.exists(logo_path):
-    slide1.shapes.add_picture(phone_path, Cm(15), Cm(7.5), width=Cm(4.5), height=Cm(4.5))
-
-# Indonesian notice (bottom)
-add_textbox(
-    slide1,
-    BOX_LEFT, Cm(12), BOX_WIDTH, Cm(4.5),
-    "Mohon hand-phone anda dimatikan selama kebaktian berlangsung. Terima kasih.",
-    "Garamond", italics=True
-)
+# Full-bleed intro image (phone-off notice, bilingual); animated GIF preferred
+intro_path = ''
+for _cand in ('AVG_animated.gif', 'intro_slide.png'):
+    _p = os.path.join(dir_path, _cand)
+    if os.path.exists(_p):
+        intro_path = _p
+        break
+if intro_path:
+    slide1.shapes.add_picture(intro_path, 0, 0, width=SLIDE_WIDTH, height=SLIDE_HEIGHT)
+else:
+    add_textbox(
+        slide1,
+        BOX_LEFT, BOX_TOP, BOX_WIDTH, Cm(8),
+        "Gaarne uw mobiele telefoon gedurende de eredienst uitzetten of op “stil” zetten. Dank u.",
+        "Calibri", 36, italics=False
+    )
+    phone_path = os.path.join(dir_path,"telephone.gif")
+    if os.path.exists(logo_path):
+        slide1.shapes.add_picture(phone_path, Cm(15), Cm(7.5), width=Cm(4.5), height=Cm(4.5))
+    add_textbox(
+        slide1,
+        BOX_LEFT, Cm(12), BOX_WIDTH, Cm(4.5),
+        "Mohon hand-phone anda dimatikan selama kebaktian berlangsung. Terima kasih.",
+        "Garamond", italics=True
+    )
 
 # --- Service info (used for slide 2) ---
 dienst_json = os.path.join(dir_path, 'dienst.json')

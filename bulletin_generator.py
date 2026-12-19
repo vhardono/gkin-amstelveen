@@ -69,6 +69,20 @@ class BulletinGenerator:
 
         doc = Document(TEMPLATE_PATH)
 
+        # Rewrite the year inside any Jaarthema paragraph to the current year
+        import re as _re
+        _year = str(datetime.now().year)
+        def _fix_year(paragraphs):
+            for p in paragraphs:
+                if 'jaarthema' in p.text.lower():
+                    for run in p.runs:
+                        run.text = _re.sub(r'20\d\d', _year, run.text)
+        _fix_year(doc.paragraphs)
+        for _t in doc.tables:
+            for _r in _t.rows:
+                for _c in _r.cells:
+                    _fix_year(_c.paragraphs)
+
         predikant = takenrooster_entry.get('predikant', '')
         ovd = takenrooster_entry.get('ovd', '')
         opmerking = takenrooster_entry.get('opmerking', '')
