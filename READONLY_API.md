@@ -62,3 +62,5 @@ The existing `/api/checklist/...` endpoints previously had no login
 check. They now require either a normal portal session or (for reads
 only) the read-only token. Writes always require a portal session, so
 the read-only token can never change ticks.
+
+Deployed via GitHub Actions on push to main.
