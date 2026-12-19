@@ -59,6 +59,18 @@ class RowAppliesTests(unittest.TestCase):
     def test_no_dates_applies(self):
         self.assertTrue(row_applies_to_date({}, self.service))
 
+    def test_past_event_date_inside_announcement_window(self):
+        # Overlijdensbericht: event_date is the date of death, the
+        # first/last window is the Sundays it is announced.
+        row = {
+            "event_date": "2026-12-08",
+            "first_date": "2026-12-20",
+            "last_date": "2026-12-27",
+        }
+        self.assertTrue(row_applies_to_date(row, date(2026, 12, 20)))
+        self.assertTrue(row_applies_to_date(row, date(2026, 12, 27)))
+        self.assertFalse(row_applies_to_date(row, date(2026, 12, 13)))
+
 
 class SanitizeRowTests(unittest.TestCase):
     def test_local_paths_excluded(self):

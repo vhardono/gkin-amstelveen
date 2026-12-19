@@ -44,19 +44,26 @@ def row_applies_to_date(row, service_date):
     any dates are treated as applying (they are usually standing items),
     so reminder matching never silently drops them.
     """
+    # The first/last window is when the announcement runs; event_date is
+    # when the event itself happened (e.g. date of death for an
+    # overlijdensbericht announced the following Sundays). Either match
+    # counts, so a row inside its announcement window applies even when
+    # its event date is in the past.
+    first_date = _parse_date(row.get("first_date"))
+    last_date = _parse_date(row.get("last_date"))
+    if first_date is not None or last_date is not None:
+        if first_date is not None and service_date < first_date:
+            pass
+        elif last_date is not None and service_date > last_date:
+            pass
+        else:
+            return True
+
     event_date = _parse_date(row.get("event_date"))
     if event_date is not None:
         return event_date == service_date
 
-    first_date = _parse_date(row.get("first_date"))
-    last_date = _parse_date(row.get("last_date"))
-    if first_date is None and last_date is None:
-        return True
-    if first_date is not None and service_date < first_date:
-        return False
-    if last_date is not None and service_date > last_date:
-        return False
-    return True
+    return first_date is None and last_date is None
 
 
 # Fields that are safe/useful to expose through the read-only API.
