@@ -4,18 +4,36 @@ on:
   push:
     branches: [main]
 
+# Never let two deploys race each other (that bit us on 19 Dec 2026):
+# a newer push waits for the running deploy instead of overlapping it.
+concurrency:
+  group: fly-deploy
+  cancel-in-progress: false
+
 jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
   deploy:
     name: Deploy app
+    needs: test
     runs-on: ubuntu-latest
-    
+
     steps:
-      - uses: actions/checkout@v4
-      
+      - uses: actions/checkout@v7
+
       - name: Setup Flyctl
-        uses: superfly/flyctl-actions/setup-flyctl@master
-      
+        uses: superfly/flyctl-actions/setup-flyctl@1.5
+
       - name: Deploy to Fly.io
-        run: flyctl deploy --remote-only
+        run: flyctl deploy --remote-only --build-arg GIT_SHA=${{ github.sha }}
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
