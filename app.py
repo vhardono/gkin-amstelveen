@@ -574,12 +574,13 @@ def mededelingen_editor():
         reader.cleanup_mededelingen_images(year)
         rows = reader.get_mededelingen_rows(year)
         taken = _get_takenrooster()
-        for entry in taken.get('entries', []):
+        for entry in (taken.get('all_entries') or taken.get('entries', [])):
             d = entry['date']
             if hasattr(d, 'date'):
                 d = d.date()
-            if d.year == year:
+            if year <= d.year <= year + 1:
                 takenrooster_dates.append(d.strftime('%Y-%m-%d'))
+        takenrooster_dates = sorted(set(takenrooster_dates))
     except Exception as e:
         print(f'[MededelingenEditor] Could not load rows: {e}')
 
@@ -5353,7 +5354,13 @@ def translate_mededelingen():
 
 @app.route('/health')
 def health_check():
-    return jsonify({'status': 'ok', 'timestamp': datetime.now().isoformat()})
+    # version = git SHA baked in at deploy time (see Dockerfile.fly /
+    # deploy workflow), so a live-vs-GitHub drift is visible at a glance.
+    return jsonify({
+        'status': 'ok',
+        'timestamp': datetime.now().isoformat(),
+        'version': os.environ.get('GIT_SHA', 'unknown'),
+    })
 
 
 # =============================================================================

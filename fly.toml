@@ -25,6 +25,14 @@ primary_region = 'ams'
   cpus = 1
   memory_mb = 512
 
+[[http_service.checks]]
+  grace_period = '10s'
+  interval = '30s'
+  method = 'GET'
+  path = '/health'
+  protocol = 'http'
+  timeout = '5s'
+
 [mounts]
   source = "gkin_data"
   destination = "/data"
