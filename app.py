@@ -566,13 +566,20 @@ def _get_takenrooster_and_render_page():
 def mededelingen_editor():
     """Per-section mededelingen editor with metadata."""
     from data_sources.dropbox_reader import DropboxExcelReader
-    year = request.args.get('year', type=int) or datetime.now().year
+    explicit_year = request.args.get('year', type=int)
+    year = explicit_year or datetime.now().year
     rows = []
     takenrooster_dates = []
     try:
         reader = DropboxExcelReader()
+        rows = reader.get_mededelingen_rows(year, allow_fallback=False)
+        if not rows and not explicit_year:
+            # New year workbook not created yet: edit the previous
+            # year's file (where the January announcements live), so
+            # saves land in a file that exists.
+            year -= 1
+            rows = reader.get_mededelingen_rows(year, allow_fallback=False)
         reader.cleanup_mededelingen_images(year)
-        rows = reader.get_mededelingen_rows(year)
         taken = _get_takenrooster()
         for entry in (taken.get('all_entries') or taken.get('entries', [])):
             d = entry['date']
@@ -613,7 +620,10 @@ def mededelingen_editor_data():
             return jsonify({'error': 'Invalid date'}), 400
 
     reader = DropboxExcelReader()
-    rows = reader.get_mededelingen_rows(year)
+    rows = reader.get_mededelingen_rows(year, allow_fallback=False)
+    if not rows:
+        year -= 1
+        rows = reader.get_mededelingen_rows(year, allow_fallback=False)
     return jsonify({'year': year, 'rows': rows})
 
 

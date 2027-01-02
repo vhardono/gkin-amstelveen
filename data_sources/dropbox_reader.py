@@ -474,7 +474,23 @@ class DropboxExcelReader:
             return {'success': False, 'error': str(e)}
 
     def get_mededelingen_rows(self, year: int,
-                              reference: datetime = None) -> List[Dict[str, Any]]:
+                              reference: datetime = None,
+                              allow_fallback: bool = True) -> List[Dict[str, Any]]:
+        """Rows for a year, falling back to the previous year when empty.
+
+        Around New Year the announcements for the first January services
+        still live in the previous year's workbook, and the new year's
+        file may not exist yet. Without this fallback the editor and the
+        generator silently show/generate nothing (hit on 2 Jan 2027).
+        """
+        rows = self._load_mededelingen_rows(year, reference=reference)
+        if not rows and allow_fallback:
+            print(f"[Mededelingen] No rows for {year}, falling back to {year - 1}")
+            return self._load_mededelingen_rows(year - 1, reference=reference)
+        return rows
+
+    def _load_mededelingen_rows(self, year: int,
+                                reference: datetime = None) -> List[Dict[str, Any]]:
         """Return all rows from the year sheet as editable dicts.
 
         Each dict contains:
