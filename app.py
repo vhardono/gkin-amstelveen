@@ -5203,6 +5203,49 @@ def _preek_service_date(filename='', main_date=None):
     return sunday.strftime('%Y%m%d')
 
 
+
+def _alternating_preek_pairs_from_texts(texts):
+    """Detect a bilingual preek without columns: paragraphs alternate
+    original / translation. Returns [(original, translation), ...]
+    or None. First of each pair is the original (left column /
+    notes), second the translation (right column / slides)."""
+    paras = [t.strip() for t in texts if t and t.strip()]
+    if len(paras) < 6:
+        return None
+    pairs = [(paras[i], paras[i + 1]) for i in range(0, len(paras) - 1, 2)]
+    if len(paras) % 2:
+        pairs.append((paras[-1], ''))
+
+    def lang(text):
+        words = re.findall(r'\w+', (text or '').lower())
+        nl_hints = {'de','het','een','en','van','voor','dat','die','in','te','met','op',
+                    'zijn','als','door','over','naar','maar','om','uit','nog','dan','zal',
+                    'kan','tot','wij','u','je','dit','deze','zullen','hebben','heeft','was',
+                    'waren','ben','jij'}
+        id_hints = {'yang','dan','untuk','dengan','dari','pada','ini','itu','di','ke','akan',
+                    'atau','juga','oleh','kita','kami','anda','saya','mereka','telah','sudah',
+                    'sedang','dapat','bisa','adalah','sebagai','dalam','bagi','ada','tidak',
+                    'bahwa','menjadi','saja','hanya','karena','sudahlah'}
+        nl = sum(1 for w in words if w in nl_hints)
+        idd = sum(1 for w in words if w in id_hints)
+        return 'I' if idd > nl else 'N' if nl > idd else '?'
+
+    decisive = alternating = 0
+    directions = {}
+    for left, right in pairs:
+        ll, lr = lang(left), lang(right)
+        if ll != '?' and lr != '?':
+            decisive += 1
+            if ll != lr:
+                alternating += 1
+                directions[(ll, lr)] = directions.get((ll, lr), 0) + 1
+    if decisive < 3 or alternating < 0.8 * decisive:
+        return None
+    if directions and max(directions.values()) < 0.8 * alternating:
+        return None
+    return pairs
+
+
 def _bilingual_preek_from_bytes(client, file_bytes, filename=''):
     """Extract, translate and build a bilingual Preek DOCX."""
     ext = (filename or '').lower().rsplit('.', 1)[-1]
@@ -5211,6 +5254,23 @@ def _bilingual_preek_from_bytes(client, file_bytes, filename=''):
         blocks = [{'type': 'text', 'text': p, 'bold': False, 'italic': False} for p in paragraphs]
     else:
         blocks = _extract_preek_blocks(file_bytes)
+
+    # Dominee-supplied bilingual version without columns: paragraphs
+    # already alternate original / translation, so convert straight
+    # to the standard 2-column layout without machine translation.
+    if ext != 'doc':
+        pairs = _alternating_preek_pairs_from_texts(
+            [b['text'] for b in blocks if b['type'] == 'text'])
+        if pairs:
+            left_blocks = [{'type': 'text', 'text': left, 'bold': False, 'italic': False}
+                           for left, _right in pairs]
+            right_texts = [right for _left, right in pairs]
+            docx_bytes = _build_bilingual_preek_docx(left_blocks, right_texts)
+            source_lang = _detect_text_language_id_nl(
+                ' '.join(left for left, _r in pairs)[:5000])
+            target_lang = 'N' if source_lang == 'I' else 'I'
+            return {'docx_bytes': docx_bytes, 'source_lang': source_lang,
+                    'target_lang': target_lang}
 
     # Separate text blocks for translation, preserve image block positions
     text_block_indices = [i for i, b in enumerate(blocks) if b['type'] == 'text']

@@ -5124,6 +5124,56 @@ r.font.size = Pt(32)
 r.font.color.rgb = white
 r.font.italic = True
 
+
+def _preek_paragraph_language(text):
+    """'I' Indonesian, 'N' Dutch, '?' undecided (stopword heuristic)."""
+    import re as _re
+    words = _re.findall(r'\w+', (text or '').lower())
+    nl_hints = {'de','het','een','en','van','voor','dat','die','in','te','met','op',
+                'zijn','als','door','over','naar','maar','om','uit','nog','dan','zal',
+                'kan','tot','wij','u','je','dit','deze','zullen','hebben','heeft','was',
+                'waren','ben','jij'}
+    id_hints = {'yang','dan','untuk','dengan','dari','pada','ini','itu','di','ke','akan',
+                'atau','juga','oleh','kita','kami','anda','saya','mereka','telah','sudah',
+                'sedang','dapat','bisa','adalah','sebagai','dalam','bagi','ada','tidak',
+                'bahwa','menjadi','saja','hanya','karena','sudahlah'}
+    nl = sum(1 for w in words if w in nl_hints)
+    idd = sum(1 for w in words if w in id_hints)
+    if idd > nl:
+        return 'I'
+    if nl > idd:
+        return 'N'
+    return '?'
+
+
+def _alternating_preek_pairs(preek_doc):
+    """Detect a bilingual preek without columns: paragraphs alternate
+    original / translation. Returns [(original, translation), ...]
+    or None when the document does not look like that format, so a
+    plain single-language preek keeps the old logic."""
+    paras = [p.text.strip() for p in preek_doc.paragraphs if p.text.strip()]
+    if len(paras) < 6:
+        return None
+    pairs = [(paras[i], paras[i + 1]) for i in range(0, len(paras) - 1, 2)]
+    if len(paras) % 2:
+        pairs.append((paras[-1], ''))
+    decisive = 0
+    alternating = 0
+    directions = {}
+    for left, right in pairs:
+        ll, lr = _preek_paragraph_language(left), _preek_paragraph_language(right)
+        if ll != '?' and lr != '?':
+            decisive += 1
+            if ll != lr:
+                alternating += 1
+                directions[(ll, lr)] = directions.get((ll, lr), 0) + 1
+    if decisive < 3 or alternating < 0.8 * decisive:
+        return None
+    if directions and max(directions.values()) < 0.8 * alternating:
+        return None
+    return pairs
+
+
 # --- Preek ---
 
 slide = prs.slides.add_slide(prs.slide_layouts[6])  # blank
@@ -5357,6 +5407,43 @@ if os.path.exists(path_sermon):
             header_font_size_pt=40,
         )
         
+        preek_loaded = bool(clean_text.strip())
+        preek_translation = bool(original_clean and original_clean.strip())
+    elif _alternating_preek_pairs(preek_doc):
+        # Dominee-supplied version without columns: paragraphs
+        # alternate original / translation. First of each pair goes
+        # to the notes (left column), second to the slides (right).
+        pairs = _alternating_preek_pairs(preek_doc)
+        slide_blocks = [{'type': 'text', 'text': right, 'bold': False, 'italic': False}
+                        for _left, right in pairs]
+        notes_blocks = [{'type': 'text', 'text': left, 'bold': False, 'italic': False}
+                        for left, _right in pairs]
+        full_text = "\n".join(b['text'] for b in slide_blocks)
+        original_text = "\n".join(b['text'] for b in notes_blocks)
+        blocks = slide_blocks
+        notes_blocks_for_ppt = [b['text'] for b in notes_blocks]
+        original_text_with_images = "\n".join(notes_blocks_for_ppt)
+        clean_text, removed_amen = strip_final_amen(full_text)
+        clean_text = clean_text.rstrip()
+        original_clean, _ = strip_final_amen(original_text) if original_text else (None, None)
+        if original_clean is not None:
+            original_clean = original_clean.rstrip()
+        preek_slides = add_sermon_doc_to_ppt(
+            prs,
+            clean_text,
+            box_width=BOX_WIDTH,
+            box_left=BOX_LEFT,
+            box_top=Cm(0),
+            box_height=SLIDE_HEIGHT,
+            font_size_pt=28,
+            max_lines_per_slide=16,
+            notes_text=original_text_with_images,
+            blocks=blocks,
+            notes_blocks=notes_blocks_for_ppt,
+            header_text=None,
+            header_notes_text=None,
+            header_font_size_pt=40,
+        )
         preek_loaded = bool(clean_text.strip())
         preek_translation = bool(original_clean and original_clean.strip())
     else:
