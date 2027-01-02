@@ -191,7 +191,10 @@ FIELD_MAP = {
     "KND": "knd",
     "Tieners": "tieners",
     "Tikkie link": "qr_link",
-    "Titel Prediking": "titelP"
+    "Titel Prediking": "titelP",
+    "Dienst detail": "dienst_detail",
+    "Detail dienst": "dienst_detail",
+    "Bijzonderheid": "dienst_detail"
 }
 
 IBAN = "NL40.ABNA.0549.3085.12"
@@ -451,6 +454,9 @@ long_date  = format_date_long_nl(dienst_date)
 long_datenw  = format_date_long_nl(next_week)
 short_date = format_date_short_nl(dienst_date)
 titelPred = str(data_map.get("titelP", "")).strip()
+dienst_detail_excel = str(data_map.get("dienst_detail", "") or "").strip()
+if dienst_detail_excel.lower() == "nan":
+    dienst_detail_excel = ""
 
 def _flatten_text(node):
     if node is None:
@@ -3524,12 +3530,22 @@ else:
 # --- Service info (used for slide 2) ---
 dienst_json = os.path.join(dir_path, 'dienst.json')
 is_ole_week = False
+dienst_opmerking = ''
 if os.path.exists(dienst_json):
     try:
         with open(dienst_json, 'r', encoding='utf-8') as f:
-            is_ole_week = (json.load(f) or {}).get('is_ole', False)
+            _dienst = json.load(f) or {}
+            is_ole_week = _dienst.get('is_ole', False)
+            dienst_opmerking = str(_dienst.get('opmerking', '') or '').strip()
     except Exception:
         pass
+
+# Service detail for slide 2, e.g. "Eerstelingen zondag": Excel field
+# wins, otherwise the takenrooster opmerking dienst type (the part
+# before "OLE", as used in the welkomstwoord).
+dienst_detail = dienst_detail_excel
+if not dienst_detail and dienst_opmerking:
+    dienst_detail = dienst_opmerking.split('OLE')[0].strip().rstrip(',').strip()
 
 # --- Slide 2 ---
 slide2 = prs.slides.add_slide(prs.slide_layouts[6])  # blank
@@ -3539,19 +3555,21 @@ add_textbox(
     BOX_LEFT, BOX_TOP, BOX_WIDTH, Cm(2), "GKIN Eredienst", "Calibri", 54, False
 )
 
-subtitle_top = Cm(1.8)
-if is_ole_week:
+subtitle_lines = []
+if dienst_detail:
+    subtitle_lines.append(dienst_detail)
+elif is_ole_week:
+    subtitle_lines.append("Online Landelijke Eredienst")
+subtitle_lines.append(long_date)
+
+subtitle_top = 1.8
+for _line in subtitle_lines:
     add_textbox(
         slide2,
-        BOX_LEFT, Cm(1.8), BOX_WIDTH, Cm(2),
-        "Online Landelijke Eredienst", "Calibri", 32, False
+        BOX_LEFT, Cm(subtitle_top), BOX_WIDTH, Cm(1.2),
+        _line, "Calibri", 32, False
     )
-    subtitle_top = Cm(3.0)
-
-add_textbox(
-    slide2,
-    BOX_LEFT, subtitle_top, BOX_WIDTH, Cm(2), long_date, "Calibri", 32, False
-)
+    subtitle_top += 1.2
 
 # add pictures
 line_path = os.path.join(dir_path,"garis.png")
