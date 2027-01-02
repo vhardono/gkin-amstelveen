@@ -116,9 +116,19 @@ def save_settings(data):
         name = str(p.get('name', '')).strip()
         if not name:
             continue
-        periods = [str(x).strip() for x in (p.get('periods') or [])][:3]
-        while len(periods) < 3:
-            periods.append('')
+        if p.get('dates') is not None:
+            # Single-field editing: split comma-separated dates into
+            # 3 balanced rows for the Word table layout.
+            items = [x.strip() for x in str(p.get('dates')).split(',') if x.strip()]
+            periods = ['', '', '']
+            if items:
+                per_row = -(-len(items) // 3)
+                for r in range(3):
+                    periods[r] = ', '.join(items[r * per_row:(r + 1) * per_row])
+        else:
+            periods = [str(x).strip() for x in (p.get('periods') or [])][:3]
+            while len(periods) < 3:
+                periods.append('')
         predikanten.append({'name': name, 'periods': periods})
     if not predikanten:
         raise ValueError('Minimaal één predikant is verplicht.')
