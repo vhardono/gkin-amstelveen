@@ -485,9 +485,78 @@ class DropboxExcelReader:
         """
         rows = self._load_mededelingen_rows(year, reference=reference)
         if not rows and allow_fallback:
-            print(f"[Mededelingen] No rows for {year}, falling back to {year - 1}")
-            return self._load_mededelingen_rows(year - 1, reference=reference)
+            # New year workbook missing/blank: create it automatically
+            # with the still-applicable rows carried over, so the editor
+            # and generator move to the new year without manual setup.
+            try:
+                result = self.ensure_mededelingen_year(year)
+                print(f"[Mededelingen] Year rollover for {year}: {result}")
+                rows = self._load_mededelingen_rows(year, reference=reference)
+            except Exception as e:
+                print(f"[Mededelingen] Year rollover for {year} failed: {e}")
+            if not rows:
+                print(f"[Mededelingen] No rows for {year}, falling back to {year - 1}")
+                return self._load_mededelingen_rows(year - 1, reference=reference)
         return rows
+
+    def ensure_mededelingen_year(self, year: int) -> Dict[str, Any]:
+        """Create the year's Mededelingen workbook if missing or blank.
+
+        Copies the previous year's workbook, keeping the header, the
+        Output sheet, and only rows whose announcement window reaches
+        into the new year (last_date empty or >= 1 Jan). Works on both
+        storage backends (SharePoint GraphDrive / Dropbox).
+        """
+        from openpyxl import load_workbook
+
+        if self._load_mededelingen_rows(year):
+            return {'created': False, 'reason': 'already has rows'}
+
+        prev_path = MEDEDELINGEN_PATH_TEMPLATE.format(year=year - 1)
+        _, response = _storage(self.dbx).files_download(prev_path)
+        wb = load_workbook(BytesIO(response.content))
+        ws = wb[str(year - 1)] if str(year - 1) in wb.sheetnames else wb[wb.sheetnames[0]]
+
+        cutoff = datetime(year, 1, 1)
+        carried = 0
+        for excel_row in range(ws.max_row, 1, -1):
+            values = [ws.cell(excel_row, col).value for col in range(1, 10)]
+            if all(v is None or str(v).strip() == '' for v in values):
+                ws.delete_rows(excel_row)
+                continue
+            last_dt = _parse_mededelingen_date(values[5])
+            if last_dt is not None and last_dt.replace(tzinfo=None) < cutoff:
+                ws.delete_rows(excel_row)
+                continue
+            ws.cell(excel_row, 9).value = _compute_mededelingen_status(
+                values[4], values[5])
+            carried += 1
+        ws.title = str(year)
+
+        if 'Output' in wb.sheetnames:
+            output_ws = wb['Output']
+            for cell in ('B2', 'C2', 'B3', 'C3'):
+                output_ws[cell].value = None
+
+        out = BytesIO()
+        wb.save(out)
+        out.seek(0)
+
+        path = MEDEDELINGEN_PATH_TEMPLATE.format(year=year)
+        parent = path.rpartition('/')[0]
+        storage = _storage(self.dbx)
+        try:
+            if hasattr(storage, 'files_create_folder'):
+                storage.files_create_folder(parent)
+            else:
+                storage.files_create_folder_v2(parent)
+        except Exception:
+            pass  # folder already exists (or upload creates it)
+        storage.files_upload(out.read(), path,
+                             mode=dropbox.files.WriteMode.overwrite,
+                             mute=True)
+        return {'created': True, 'path': path, 'carried_rows': carried,
+                'backend': STORAGE_BACKEND}
 
     def _load_mededelingen_rows(self, year: int,
                                 reference: datetime = None) -> List[Dict[str, Any]]:

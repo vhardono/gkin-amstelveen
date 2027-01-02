@@ -572,13 +572,13 @@ def mededelingen_editor():
     takenrooster_dates = []
     try:
         reader = DropboxExcelReader()
-        rows = reader.get_mededelingen_rows(year, allow_fallback=False)
-        if not rows and not explicit_year:
-            # New year workbook not created yet: edit the previous
-            # year's file (where the January announcements live), so
-            # saves land in a file that exists.
+        # Auto-creates the new year workbook (carry-over rows) when it
+        # is missing/blank; falls back to the previous year if that fails.
+        rows = reader.get_mededelingen_rows(year)
+        if rows and not explicit_year and not reader._load_mededelingen_rows(year):
+            # Rollover could not create the new file: edit the previous
+            # year's workbook so saves land in a file that exists.
             year -= 1
-            rows = reader.get_mededelingen_rows(year, allow_fallback=False)
         reader.cleanup_mededelingen_images(year)
         taken = _get_takenrooster()
         for entry in (taken.get('all_entries') or taken.get('entries', [])):
@@ -5370,6 +5370,7 @@ def health_check():
         'status': 'ok',
         'timestamp': datetime.now().isoformat(),
         'version': os.environ.get('GIT_SHA', 'unknown'),
+        'storage_backend': os.environ.get('STORAGE_BACKEND', 'dropbox'),
     })
 
 

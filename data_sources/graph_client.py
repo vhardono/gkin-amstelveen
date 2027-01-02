@@ -211,6 +211,22 @@ class GraphDrive:
         res.has_more = False
         return res
 
+    def files_create_folder(self, path):
+        """Create a folder (Dropbox files_create_folder_v2 equivalent).
+
+        Parent must exist; raises if the folder already exists, callers
+        that only need it to exist should ignore that error.
+        """
+        parent, _, name = path.rstrip('/').rpartition('/')
+        url = _item_url(parent or '/', ':/children')
+        r = requests.post(
+            url,
+            json={'name': name, 'folder': {},
+                  '@microsoft.graph.conflictBehavior': 'fail'},
+            headers=_headers(), timeout=30)
+        r.raise_for_status()
+        return None
+
     def files_delete_v2(self, path):
         r = requests.delete(_item_url(path), headers=_headers(), timeout=30)
         r.raise_for_status()
