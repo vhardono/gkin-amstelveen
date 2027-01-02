@@ -25,7 +25,7 @@
         </div>
     </header>
 
-    <main class="w-full max-w-7xl mx-auto px-4 py-4 flex-1 flex flex-col min-h-0">
+    <main class="w-full max-w-7xl mx-auto px-4 py-4 flex-1 flex flex-col min-h-0 overflow-y-auto">
         <div class="flex flex-wrap items-center gap-3 mb-3 shrink-0">
             <a href="/mededelingen" class="inline-flex items-center gap-1 text-sm text-gkin-green hover:text-gkin-dark">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
@@ -40,7 +40,7 @@
             <button type="button" onclick="openAdd()" class="bg-gkin-green hover:bg-gkin-dark text-white text-sm font-semibold px-3 py-1.5 rounded shadow transition-colors">+ Nieuw</button>
         </div>
 
-        <div class="bg-white rounded-lg shadow-sm border border-gray-200 flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
+        <div class="bg-white rounded-lg shadow-sm border border-gray-200 h-[55vh] shrink-0 overflow-y-auto overflow-x-hidden">
             <table class="w-full text-sm text-left table-fixed border-collapse">
                 <thead class="bg-gray-100 text-gray-600 text-xs uppercase sticky top-0 z-10 shadow-sm">
                     <tr>
@@ -88,6 +88,40 @@
                     {% endfor %}
                 </tbody>
             </table>
+        </div>
+        <!-- Jaarthema + Vakantieplanning -->
+        <div class="bg-white rounded-lg shadow-sm border border-gray-200 mt-4 p-4 shrink-0">
+            <h2 class="text-base font-bold text-gkin-green mb-3">Jaarthema</h2>
+            <div class="grid grid-cols-1 md:grid-cols-[7rem_1fr] gap-3 mb-2">
+                <div>
+                    <label class="block text-xs text-gray-500 mb-1">Jaar</label>
+                    <input id="s_jt_year" type="text" inputmode="numeric" class="w-full rounded border border-gray-300 px-2 py-1.5 text-sm">
+                </div>
+                <div>
+                    <label class="block text-xs text-gray-500 mb-1">Thema (NL)</label>
+                    <input id="s_jt_nl" type="text" class="w-full rounded border border-gray-300 px-2 py-1.5 text-sm">
+                </div>
+            </div>
+            <div class="md:pl-[7.75rem] mb-5">
+                <label class="block text-xs text-gray-500 mb-1">Thema (ID)</label>
+                <input id="s_jt_id" type="text" class="w-full rounded border border-gray-300 px-2 py-1.5 text-sm">
+            </div>
+
+            <div class="flex flex-wrap items-end gap-3 mb-3">
+                <h2 class="text-base font-bold text-gkin-green">Vakantieplanning predikanten</h2>
+                <div>
+                    <label class="block text-xs text-gray-500 mb-1">Jaar</label>
+                    <input id="s_vp_year" type="text" inputmode="numeric" class="w-24 rounded border border-gray-300 px-2 py-1.5 text-sm">
+                </div>
+                <button type="button" onclick="addPredikant()" class="ml-auto bg-gkin-green hover:bg-gkin-dark text-white text-sm font-semibold px-3 py-1.5 rounded shadow transition-colors">+ Predikant</button>
+            </div>
+            <div id="s_predikanten" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3"></div>
+            <p class="text-xs text-gray-400 mt-2">Periodes per predikant, komma-gescheiden (bijv. 20/4-2/5, 20/6-19/7). Leeg laten mag.</p>
+
+            <div class="flex justify-end gap-2 items-center mt-4">
+                <span id="s_status" class="text-sm text-gray-500"></span>
+                <button type="button" onclick="saveSettings()" id="s_saveBtn" class="bg-gkin-green hover:bg-gkin-dark text-white text-sm font-semibold px-5 py-2 rounded-lg shadow transition-colors">Jaarthema &amp; vakantieplanning bewaren</button>
+            </div>
         </div>
     </main>
 
@@ -607,6 +641,84 @@
                 btn.textContent = originalText;
             }
         }
+
+
+        // --- Jaarthema + Vakantieplanning settings ---
+        const SETTINGS = {{ bulletin_settings | tojson | safe }};
+
+        function predikantCard(p) {
+            const periods = (p.periods || []).concat(['', '', '']).slice(0, 3);
+            const div = document.createElement('div');
+            div.className = 'border border-gray-200 rounded-lg p-3 bg-gray-50 s-predikant';
+            div.innerHTML = `
+                <div class="flex items-center gap-2 mb-2">
+                    <input type="text" class="s-p-name flex-1 min-w-0 rounded border border-gray-300 px-2 py-1.5 text-sm font-semibold" placeholder="Ds. ...">
+                    <button type="button" title="Verwijder predikant" class="s-p-remove text-red-500 hover:text-red-700 px-1 text-lg leading-none">&times;</button>
+                </div>
+                ${periods.map((_, i) => `<label class="block text-xs text-gray-500 mb-1">Periode ${i + 1}</label>
+                <input type="text" class="s-p-period w-full rounded border border-gray-300 px-2 py-1.5 text-sm mb-2" placeholder="bijv. 20/4-2/5, 20/6-19/7">`).join('')}`;
+            div.querySelector('.s-p-name').value = p.name || '';
+            div.querySelectorAll('.s-p-period').forEach((input, i) => { input.value = periods[i] || ''; });
+            div.querySelector('.s-p-remove').onclick = () => {
+                if (confirm('Predikant verwijderen uit de vakantieplanning?')) div.remove();
+            };
+            return div;
+        }
+
+        function addPredikant() {
+            document.getElementById('s_predikanten').appendChild(
+                predikantCard({name: '', periods: ['', '', '']}));
+        }
+
+        function initSettings() {
+            const jt = SETTINGS.jaarthema || {};
+            const vp = SETTINGS.vakantieplanning || {};
+            document.getElementById('s_jt_year').value = jt.year || '';
+            document.getElementById('s_jt_nl').value = jt.nl || '';
+            document.getElementById('s_jt_id').value = jt.id || '';
+            document.getElementById('s_vp_year').value = vp.year || '';
+            const box = document.getElementById('s_predikanten');
+            (vp.predikanten || []).forEach(p => box.appendChild(predikantCard(p)));
+        }
+
+        async function saveSettings() {
+            const predikanten = Array.from(document.querySelectorAll('.s-predikant')).map(card => ({
+                name: card.querySelector('.s-p-name').value.trim(),
+                periods: Array.from(card.querySelectorAll('.s-p-period')).map(i => i.value.trim()),
+            })).filter(p => p.name);
+            const payload = {
+                jaarthema: {
+                    year: document.getElementById('s_jt_year').value.trim(),
+                    nl: document.getElementById('s_jt_nl').value.trim(),
+                    id: document.getElementById('s_jt_id').value.trim(),
+                },
+                vakantieplanning: {
+                    year: document.getElementById('s_vp_year').value.trim(),
+                    predikanten,
+                },
+            };
+            const btn = document.getElementById('s_saveBtn');
+            const status = document.getElementById('s_status');
+            btn.disabled = true;
+            try {
+                const resp = await fetch('/mededelingen-editor-settings', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(payload),
+                });
+                const data = await resp.json();
+                if (data.error) throw new Error(data.error);
+                status.textContent = 'Opgeslagen ✓';
+                status.className = 'text-sm text-green-600';
+            } catch (e) {
+                status.textContent = 'Fout: ' + e.message;
+                status.className = 'text-sm text-red-600';
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        initSettings();
 
         // restore filter after reload
         filterRows(localStorage.getItem('mededelingenFilter') || 'active');

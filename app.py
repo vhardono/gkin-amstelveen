@@ -597,11 +597,35 @@ def mededelingen_editor():
         r['first_short'] = _short(r.get('first_date', ''))
         r['last_short'] = _short(r.get('last_date', ''))
 
+    try:
+        from bulletin_settings import load_settings
+        bulletin_settings, _settings_saved = load_settings()
+    except Exception as e:
+        print(f'[MededelingenEditor] Could not load bulletin settings: {e}')
+        bulletin_settings = {'jaarthema': {'year': '', 'nl': '', 'id': ''},
+                             'vakantieplanning': {'year': '', 'predikanten': []}}
+
     return render_template('mededelingen_editor.html',
                            year=year,
                            today=datetime.now().strftime('%Y-%m-%d'),
                            takenrooster_dates=takenrooster_dates,
+                           bulletin_settings=bulletin_settings,
                            rows=rows)
+
+
+@app.route('/mededelingen-editor-settings', methods=['POST'])
+@_password_required
+def mededelingen_editor_settings():
+    """Save Jaarthema + Vakantieplanning predikanten settings."""
+    from bulletin_settings import save_settings
+    data = request.get_json() or {}
+    try:
+        cleaned = save_settings(data)
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    except Exception as e:
+        return jsonify({'error': f'Opslaan mislukt: {e}'}), 500
+    return jsonify({'success': True, 'settings': cleaned})
 
 
 @app.route('/mededelingen-editor-data')

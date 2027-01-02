@@ -83,6 +83,17 @@ class BulletinGenerator:
                 for _c in _r.cells:
                     _fix_year(_c.paragraphs)
 
+        # Editable Jaarthema / Vakantieplanning from the mededelingen
+        # editor (only when Vega has saved settings; otherwise the
+        # template stays as-is).
+        try:
+            from bulletin_settings import load_settings, apply_settings
+            _settings, _saved = load_settings()
+            if _saved:
+                apply_settings(doc, _settings)
+        except Exception as e:
+            print(f'[BulletinGenerator] Settings not applied: {e}')
+
         predikant = takenrooster_entry.get('predikant', '')
         ovd = takenrooster_entry.get('ovd', '')
         opmerking = takenrooster_entry.get('opmerking', '')
