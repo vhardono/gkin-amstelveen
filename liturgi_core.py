@@ -2971,6 +2971,7 @@ def add_sermon_doc_to_ppt(
             # It's a plain string, treat as text
             para = item.strip()
             if not para:
+                note_idx += 1  # keep notes aligned with slide blocks
                 continue
             
             # Get corresponding note from notes_paragraphs based on note index
@@ -3094,6 +3095,7 @@ def add_sermon_doc_to_ppt(
         # Handle text blocks
         para = item.get('text', '').strip()
         if not para:
+            note_idx += 1  # keep notes aligned with slide blocks
             continue
 
         # Get corresponding note from notes_paragraphs based on note index
@@ -5093,7 +5095,7 @@ if os.path.exists(path_sermon):
                     else:
                         if run.text:
                             current_text += run.text
-                if current_text or (not any_images and not p.runs):
+                if current_text.strip():
                     blocks.append({'type': 'text', 'text': current_text, 'bold': current_bold, 'italic': current_italic})
             return blocks
         
@@ -5102,6 +5104,13 @@ if os.path.exists(path_sermon):
         for row in first_table.rows:
             right_blocks = extract_cell_blocks(row.cells[1])  # Translation for slides
             left_blocks = extract_cell_blocks(row.cells[0])    # Original for notes
+            # Keep the two columns 1:1 per row. A whitespace-only or
+            # missing paragraph on one side must not shift every later
+            # note onto the wrong slide (hit 3 Jan 2027 preek).
+            while len(right_blocks) < len(left_blocks):
+                right_blocks.append({'type': 'text', 'text': '', 'bold': False, 'italic': False})
+            while len(left_blocks) < len(right_blocks):
+                left_blocks.append({'type': 'text', 'text': '', 'bold': False, 'italic': False})
             row_data.append({'right': right_blocks, 'left': left_blocks})
         
         # Process rows with intelligent block alignment
