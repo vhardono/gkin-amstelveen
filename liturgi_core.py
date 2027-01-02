@@ -2242,6 +2242,76 @@ def _new_slide_with_box(prs):
     tf.margin_bottom = Cm(0.2)
     return slide, tf
 
+
+def _set_verse_notes(slide, verse_nums, other_verses, header):
+    """Put the other-language text of this slide's verses into its notes."""
+    if not verse_nums or not other_verses:
+        return
+    lines = [header]
+    for vn in verse_nums:
+        txt = normalize_spaces(other_verses.get(vn, "") or "")
+        if txt:
+            lines.append(f"{vn} {txt}")
+    if len(lines) == 1:
+        return
+    try:
+        ntf = slide.notes_slide.notes_text_frame
+        ntf.clear()
+        ntf.paragraphs[0].text = "\n".join(lines)
+    except Exception:
+        pass
+
+
+def _load_indonesian_verses(dutch_book_name, chapter_number, verse_from, verse_to):
+    """Indonesian (TB/TB2) verses for a Dutch book name; {} when unavailable."""
+    indo_book = dutch_to_indonesian_bible.get(dutch_book_name)
+    if not indo_book:
+        return {}, ""
+    label = "TB2" if _norm(indo_book) in {_norm(x) for x in NT_ID_BOOKS} else "TB"
+    xml_file = "Alkitab_PB_TB2.xml" if label == "TB2" else "Alkitab_TB.xml"
+    xml_path = os.path.join(dir_path, "bible", xml_file)
+    if not os.path.exists(xml_path):
+        _fetch = globals().get('_ensure_bible_file')
+        if _fetch:
+            try:
+                _fetch(xml_file)
+            except Exception:
+                pass
+    try:
+        verses = _get_chapter_verses_from_xml(
+            xml_path, indo_book, chapter_number, verse_from, verse_to)
+    except Exception:
+        return {}, ""
+    return verses, f"{indo_book} {chapter_number} ({label})"
+
+
+def _load_dutch_verses(indo_book_name, chapter_number, verse_from, verse_to):
+    """Dutch (NBV21) verses for an Indonesian book name; {} when unavailable."""
+    reverse = {v: k for k, v in dutch_to_indonesian_bible.items()}
+    dutch_book = reverse.get(indo_book_name)
+    if not dutch_book or dutch_book not in bible_books_nl:
+        return {}, ""
+    abbr = bible_books_nl[dutch_book]
+    json_path = os.path.join(dir_path, "bible", f"{abbr}.{chapter_number}")
+    if not os.path.exists(json_path):
+        _fetch = globals().get('_ensure_bible_file')
+        if _fetch:
+            try:
+                _fetch(f"{abbr}.{chapter_number}")
+            except Exception:
+                pass
+    if not os.path.exists(json_path) and os.path.exists(json_path + ".json"):
+        json_path = json_path + ".json"
+    try:
+        with open(json_path, "r", encoding="utf-8") as f:
+            payload = json.load(f)
+        verses = _collect_verses_from_chapter(
+            payload["data"]["chapter"]["content"], verse_from, verse_to)
+    except Exception:
+        return {}, ""
+    return verses, f"{dutch_book} {chapter_number} (NBV 21)"
+
+
 def add_verses_to_ppt(prs: Presentation, dutch_book_name: str, chapter_number, verse_from, verse_to=None,
                       font_name: str = FONT_NAME, font_size_pt: int = FONT_SIZE_PT):
     """
@@ -2305,6 +2375,10 @@ def add_verses_to_ppt(prs: Presentation, dutch_book_name: str, chapter_number, v
     if not any(verses.values()):
         return prs  # nothing to add
 
+    # Indonesian translation for the slide notes
+    notes_verses, notes_header = _load_indonesian_verses(
+        dutch_book_name, chapter_number, verse_from, verse_to)
+
     # Helper: add the yellow top-right label on a given slide
     def _add_top_right_label(slide):
         label_text = f"{dutch_book_name} {chapter_number} (NBV 21)"
@@ -2331,6 +2405,7 @@ def add_verses_to_ppt(prs: Presentation, dutch_book_name: str, chapter_number, v
     lines_used = 0
     slide, tf = _new_slide_with_box(prs)
     _add_top_right_label(slide)
+    slide_verse_nums = []
 
     for v in range(verse_from, verse_to + 1):
         txt = verses.get(v, "")
@@ -2344,10 +2419,13 @@ def add_verses_to_ppt(prs: Presentation, dutch_book_name: str, chapter_number, v
 
         # If it won't fit on current slide, start a new one
         if lines_used > 0 and (lines_used + est_lines) > MAX_LINES_PER_SLIDE:
+            _set_verse_notes(slide, slide_verse_nums, notes_verses, notes_header)
+            slide_verse_nums = []
             lines_used = 0
             slide, tf = _new_slide_with_box(prs)
             _add_top_right_label(slide)
 
+        slide_verse_nums.append(v)
         # Add the verse as a paragraph (number as superscript, then text)
         p = tf.paragraphs[0] if lines_used == 0 and len(tf.paragraphs) == 1 and tf.paragraphs[0].text == "" else tf.add_paragraph()
         p.alignment = PP_ALIGN.LEFT
@@ -2383,7 +2461,7 @@ def add_verses_to_ppt(prs: Presentation, dutch_book_name: str, chapter_number, v
     r.font.bold = False
     r.font.color.rgb = TEXT_COLOR
 
-
+    _set_verse_notes(slide, slide_verse_nums, notes_verses, notes_header)
     return prs
 
 # --- Indonesian Bible to PPT (TB / TB2, Zefania XML, tolerant parser) ---
@@ -2558,6 +2636,9 @@ def add_verses_to_ppt_indo(
 
     # read verses strictly from the requested chapter
     verses = _get_chapter_verses_from_xml(xml_path, indo_book_name, chapter_number, verse_from, verse_to)
+    # Dutch translation for the slide notes
+    notes_verses, notes_header = _load_dutch_verses(
+        indo_book_name, chapter_number, verse_from, verse_to)
     if not verses:
         raise ValueError(f"Tidak ada ayat ditemukan untuk {indo_book_name} {chapter_number}:{verse_from}-{verse_to} di {label}")
 
@@ -2590,6 +2671,7 @@ def add_verses_to_ppt_indo(
     slide, tf = _new_slide_with_box(prs)
     _add_top_right_label(slide)
     slides_added += 1
+    slide_verse_nums = []
 
     for vn in range(verse_from, verse_to + 1):
         txt = verses.get(vn, "")
@@ -2599,10 +2681,13 @@ def add_verses_to_ppt_indo(
 
         est_lines = _estimate_wrapped_lines(txt, CHARS_PER_LINE)
         if lines_used > 0 and (lines_used + est_lines) > MAX_LINES_PER_SLIDE:
+            _set_verse_notes(slide, slide_verse_nums, notes_verses, notes_header)
+            slide_verse_nums = []
             lines_used = 0
             slide, tf = _new_slide_with_box(prs)
             _add_top_right_label(slide)
             slides_added += 1
+        slide_verse_nums.append(vn)
 
         # paragraph
         p = tf.paragraphs[0] if (lines_used == 0 and len(tf.paragraphs) == 1 and tf.paragraphs[0].text == "") else tf.add_paragraph()
@@ -2635,7 +2720,8 @@ def add_verses_to_ppt_indo(
     r.font.size = Pt(font_size_pt)
     r.font.bold = False
     r.font.color.rgb = RGBColor(255, 255, 255)
-    
+
+    _set_verse_notes(slide, slide_verse_nums, notes_verses, notes_header)
     return slides_added
 
 NBSP = "\u00a0"
