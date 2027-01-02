@@ -484,6 +484,17 @@ class DropboxExcelReader:
         generator silently show/generate nothing (hit on 2 Jan 2027).
         """
         rows = self._load_mededelingen_rows(year, reference=reference)
+        # Template sheets contain hundreds of blank rows (Status formula
+        # only); they are not announcements and must not show or generate.
+        content_rows = [r for r in rows
+                        if (r.get('nl') or '').strip() or (r.get('id') or '').strip()]
+        if len(content_rows) != len(rows) and allow_fallback:
+            try:
+                result = self.ensure_mededelingen_year(year)
+                print(f"[Mededelingen] Blank-row cleanup for {year}: {result}")
+            except Exception as e:
+                print(f"[Mededelingen] Blank-row cleanup for {year} failed: {e}")
+            rows = content_rows
         if not rows and allow_fallback:
             # New year workbook missing/blank: create it automatically
             # with the still-applicable rows carried over, so the editor
@@ -509,8 +520,30 @@ class DropboxExcelReader:
         """
         from openpyxl import load_workbook
 
-        if self._load_mededelingen_rows(year):
+        path = MEDEDELINGEN_PATH_TEMPLATE.format(year=year)
+        try:
+            _, response = _storage(self.dbx).files_download(path)
+            wb = load_workbook(BytesIO(response.content))
+            ws = wb[str(year)] if str(year) in wb.sheetnames else wb[wb.sheetnames[0]]
+            removed = 0
+            for excel_row in range(ws.max_row, 1, -1):
+                nl = ws.cell(excel_row, 3).value
+                id_ = ws.cell(excel_row, 4).value
+                if not (str(nl or '').strip() or str(id_ or '').strip()):
+                    ws.delete_rows(excel_row)
+                    removed += 1
+            if removed:
+                out = BytesIO()
+                wb.save(out)
+                out.seek(0)
+                _storage(self.dbx).files_upload(
+                    out.read(), path,
+                    mode=dropbox.files.WriteMode.overwrite, mute=True)
+                return {'created': False, 'repaired': True,
+                        'removed_blank_rows': removed, 'backend': STORAGE_BACKEND}
             return {'created': False, 'reason': 'already has rows'}
+        except Exception:
+            pass  # file missing: create it from the previous year below
 
         prev_path = MEDEDELINGEN_PATH_TEMPLATE.format(year=year - 1)
         _, response = _storage(self.dbx).files_download(prev_path)
@@ -521,7 +554,8 @@ class DropboxExcelReader:
         carried = 0
         for excel_row in range(ws.max_row, 1, -1):
             values = [ws.cell(excel_row, col).value for col in range(1, 10)]
-            if all(v is None or str(v).strip() == '' for v in values):
+            if not (str(values[2] or '').strip() or str(values[3] or '').strip()):
+                # Blank template row (Status formula only): not an entry.
                 ws.delete_rows(excel_row)
                 continue
             last_dt = _parse_mededelingen_date(values[5])
