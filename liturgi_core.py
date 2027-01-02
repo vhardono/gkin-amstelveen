@@ -3550,16 +3550,23 @@ if not dienst_detail and dienst_opmerking:
 # --- Slide 2 ---
 slide2 = prs.slides.add_slide(prs.slide_layouts[6])  # blank
 set_background(slide2)
-add_textbox(
-    slide2,
-    BOX_LEFT, BOX_TOP, BOX_WIDTH, Cm(2), "GKIN Eredienst", "Calibri", 54, False
-)
+# OLE weeks: the title itself becomes "GKIN Online Eredienst"
+# (smaller font so it stays on one line); OLE is not repeated
+# in the subtitle.
+if is_ole_week:
+    add_textbox(
+        slide2,
+        BOX_LEFT, BOX_TOP, BOX_WIDTH, Cm(2), "GKIN Online Eredienst", "Calibri", 40, False
+    )
+else:
+    add_textbox(
+        slide2,
+        BOX_LEFT, BOX_TOP, BOX_WIDTH, Cm(2), "GKIN Eredienst", "Calibri", 54, False
+    )
 
 subtitle_lines = []
 if dienst_detail:
     subtitle_lines.append(dienst_detail)
-elif is_ole_week:
-    subtitle_lines.append("Online Landelijke Eredienst")
 subtitle_lines.append(long_date)
 
 subtitle_top = 1.8
