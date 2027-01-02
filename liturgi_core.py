@@ -5210,11 +5210,86 @@ if os.path.exists(path_sermon):
                     blocks.append({'type': 'text', 'text': current_text, 'bold': current_bold, 'italic': current_italic})
             return blocks
         
+        def align_block_lists(left_blocks, right_blocks):
+            """Align two block lists whose paragraph counts differ.
+
+            Some dominees supply one big table row per language instead
+            of one row per paragraph, and a paragraph on one side may
+            be merged into its neighbour on the other side, shifting
+            every later note. Numbered headings ("1. ...", "2. ...")
+            present on both sides anchor the alignment; within each
+            section the longer side merges its shortest adjacent pair
+            until counts match. Equal counts return unchanged.
+            """
+            import re as _re
+            if len(left_blocks) == len(right_blocks):
+                return left_blocks, right_blocks
+
+            def heading_key(b):
+                if b.get('type') != 'text':
+                    return None
+                m = _re.match(r'^\s*(\d+)[.)]\s', b.get('text', ''))
+                return m.group(1) if m else None
+
+            def segments(blocks):
+                segs, current = [], []
+                for b in blocks:
+                    if heading_key(b) is not None and current:
+                        segs.append(current)
+                        current = []
+                    current.append(b)
+                if current:
+                    segs.append(current)
+                return segs
+
+            def merge_shortest(blocks):
+                best_i, best_len = 0, None
+                for i in range(len(blocks) - 1):
+                    total = len(blocks[i].get('text', '')) + len(blocks[i + 1].get('text', ''))
+                    if best_len is None or total < best_len:
+                        best_i, best_len = i, total
+                a, b = blocks[best_i], blocks[best_i + 1]
+                merged = {
+                    'type': 'text',
+                    'text': (a.get('text', '').rstrip() + ' ' + b.get('text', '').lstrip()).strip(),
+                    'bold': a.get('bold', False),
+                    'italic': a.get('italic', False),
+                }
+                return blocks[:best_i] + [merged] + blocks[best_i + 2:]
+
+            def equalize(a, b):
+                a, b = list(a), list(b)
+                while len(a) > len(b) and len(a) > 1:
+                    a = merge_shortest(a)
+                while len(b) > len(a) and len(b) > 1:
+                    b = merge_shortest(b)
+                while len(a) < len(b):
+                    a.append({'type': 'text', 'text': '', 'bold': False, 'italic': False})
+                while len(b) < len(a):
+                    b.append({'type': 'text', 'text': '', 'bold': False, 'italic': False})
+                return a, b
+
+            left_segs, right_segs = segments(left_blocks), segments(right_blocks)
+            left_keys = [heading_key(s[0]) for s in left_segs]
+            right_keys = [heading_key(s[0]) for s in right_segs]
+            if len(left_segs) == len(right_segs) and left_keys == right_keys and any(left_keys):
+                out_left, out_right = [], []
+                for ls, rs in zip(left_segs, right_segs):
+                    ls, rs = equalize(ls, rs)
+                    out_left.extend(ls)
+                    out_right.extend(rs)
+                return out_left, out_right
+            return equalize(left_blocks, right_blocks)
+
         # First, collect all row data to analyze structure
         row_data = []
         for row in first_table.rows:
             right_blocks = extract_cell_blocks(row.cells[1])  # Translation for slides
             left_blocks = extract_cell_blocks(row.cells[0])    # Original for notes
+            if len(first_table.rows) == 1:
+                # Dominee-supplied version: one row, whole sermon per
+                # cell, paragraph counts may differ (merged paragraphs).
+                left_blocks, right_blocks = align_block_lists(left_blocks, right_blocks)
             # Keep the two columns 1:1 per row. A whitespace-only or
             # missing paragraph on one side must not shift every later
             # note onto the wrong slide (hit 3 Jan 2027 preek).
